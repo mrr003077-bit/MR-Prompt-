@@ -1,56 +1,72 @@
 name: Build Android APK
 
-on: [push]
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Code
+      - name: Checkout Repository
         uses: actions/checkout@v4.2.2
 
-      - name: Set up Node.js
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Set up JDK 21
+      - name: Setup Java JDK
         uses: actions/setup-java@v4
         with:
-          java-version: '21'
+          java-version: '17'
           distribution: 'temurin'
 
-      - name: Install Dependencies
-        run: npm install --force || true
-
-      - name: Create Web Build Directory
+      - name: Initialize Web Directory
         run: |
-          npm run build || true
-          mkdir -p dist
-          if [ ! -f "dist/index.html" ]; then
-            echo "<html><body><h1>App Ready</h1></body></html>" > dist/index.html
-          fi
+          mkdir -p www
+          cp index.html www/ 2>/dev/null || true
 
-      - name: Setup Capacitor and Android
+      - name: Install Capacitor & Setup Android Project
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android || true
-          npx cap init testapp com.ec.app --web-dir=dist || true
-          npx cap add android || true
-          npx cap sync android || true
+          npm init -y
+          npm install @capacitor/core@6.0.0 @capacitor/cli@6.0.0 @capacitor/android@6.0.0
 
-      - name: Build Android APK
+          cat <<EOF > capacitor.config.json
+          {
+            "appId": "com.mrprompt.app",
+            "appName": "MR Prompt",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https",
+              "hostname": "localhost",
+              "cleartext": true
+            }
+          }
+          EOF
+
+          npx cap add android
+          npx cap sync android
+
+      - name: Fix Duplicate Class & Kotlin Conflicts
         run: |
-          if [ -d "android" ]; then
-            cd android
-            chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            echo "Android folder build failed" && exit 1
-          fi
+          cd android
+          echo "android.enableJetifier=true" >> gradle.properties
+          echo "android.useAndroidX=true" >> gradle.properties
+          
+          # Fix Kotlin Duplicate Classes Conflict in build.gradle
+          sed -i '/dependencies {/a \ \ \ \ implementation(platform("org.jetbrains.kotlin:kotlin-bom:1.8.22"))' app/build.gradle
 
-      - name: Upload APK
+      - name: Build Android APK with Gradle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --warning-mode none
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mobile-App-APK
+          name: MR-Prompt-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
